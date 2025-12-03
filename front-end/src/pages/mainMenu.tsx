@@ -7,33 +7,53 @@ import { Progress } from "@/components/ui/progress"
 import { Input } from "@/components/ui/input"
 
 export default function MainMenu() {
-  const [areas, setAreas] = React.useState<string[]>([])
+  type Area = { id: string; name: string }
+  const [areas, setAreas] = React.useState<Area[]>([])
   const [newArea, setNewArea] = React.useState("")
+  const [loading, setLoading] = React.useState(false)
+  const [creating, setCreating] = React.useState(false)
+
+  const API_BASE = "http://localhost:3000"
 
   React.useEffect(() => {
-    const stored = localStorage.getItem("focusAreas")
-    if (stored) {
+    let cancelled = false;
+    
+    (async () => {
+      // load data coming in from backend
+      setLoading(true)
       try {
-        const parsed = JSON.parse(stored)
-        if (Array.isArray(parsed)) setAreas(parsed)
-      } catch {}
-    } else {
-      const initial = ["Work", "Personal", "Today"]
-      setAreas(initial)
-      localStorage.setItem("focusAreas", JSON.stringify(initial))
-    }
-  }, [])
+        const res = await fetch(`${API_BASE}/areas`)
+        const data = await res.json()
+        if (!cancelled && Array.isArray(data)) setAreas(data)
+      } catch (e) {
+        console.error("Failed to load areas", e)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()// the "()" at the end is to run the arrow function imideately
 
-  React.useEffect(() => {
-    localStorage.setItem("focusAreas", JSON.stringify(areas))
-  }, [areas])
+    // clean up
+    return () => { cancelled = true }
+  }, [])
 
   function addArea() {
     const name = newArea.trim()
     if (!name) return
-    if (areas.some(a => a.toLowerCase() === name.toLowerCase())) return
-    setAreas(prev => [name, ...prev])
-    setNewArea("")
+    if (areas.some(a => a.name.toLowerCase() === name.toLowerCase())) return
+    setCreating(true)
+    fetch(`${API_BASE}/areas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Failed to create')
+        const created = await res.json()
+        setAreas(prev => [created, ...prev])
+        setNewArea("")
+      })
+      .catch((e) => console.error(e))
+      .finally(() => setCreating(false))
   }
 
   function onCardClick(name: string) {
@@ -45,12 +65,10 @@ export default function MainMenu() {
     <div className="min-h-dvh w-full bg-background">
       <div className="mx-auto max-w-5xl px-6 py-8">
         <header className="mb-8 flex items-center justify-between">
+          
           <div>
             <h1 className="text-3xl font-semibold tracking-tight">Daily Management</h1>
             <p className="text-muted-foreground">Create and organize your focus areas.</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge>v0.1</Badge>
           </div>
         </header>
 
@@ -68,13 +86,13 @@ export default function MainMenu() {
                   placeholder="New focus area name"
                   onKeyDown={(e) => { if (e.key === 'Enter') addArea() }}
                 />
-                <Button onClick={addArea}>Add</Button>
+                <Button onClick={addArea} disabled={creating}>{creating ? 'Adding...' : 'Add'}</Button>
               </div>
               <Separator />
               <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
-                {areas.map((name) => (
+                {areas.map(({ id, name }) => (
                   <Card
-                    key={name}
+                    key={id}
                     className="cursor-pointer transition hover:shadow"
                     role="button"
                     onClick={() => onCardClick(name)}
@@ -95,7 +113,7 @@ export default function MainMenu() {
                   </Card>
                 ))}
                 {areas.length === 0 && (
-                  <div className="text-sm text-muted-foreground">No focus areas yet. Create one above.</div>
+                  <div className="text-sm text-muted-foreground">{loading ? 'Loading…' : 'No focus areas yet.'}</div>
                 )}
               </div>
             </div>
